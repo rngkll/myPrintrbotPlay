@@ -5,3 +5,10 @@ Starting with Ender-3 V2, the Ender-3 series **knob**-based (_not_ touch screens
 Please refer to the `README` document for the complete procedure and display variant compatibility list, available here:
 
 `../config/examples/Creality/Ender-3 V2/LCD Files`
+
+# > [!NOTE]
+- Vertical knob display number in board:
+  - TJC4827X243_011_PO4
+  - to be sure on wiring: open the display and check the board print
+
+> 
