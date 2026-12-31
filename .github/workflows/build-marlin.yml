@@ -1,11 +1,6 @@
 name: Build Marlin Firmware
 
 on:
-  push:
-    paths:
-      - 'Play_BTT_SKR_Mini_E3_30/Configuration.h'
-      - 'Play_BTT_SKR_Mini_E3_30/Configuration_adv.h'
-      - '.github/workflows/build-marlin.yml'
   pull_request:
     paths:
       - 'Play_BTT_SKR_Mini_E3_30/Configuration.h'
