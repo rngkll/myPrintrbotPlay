@@ -1,0 +1,113 @@
+name: Build Marlin Firmware
+
+on:
+  pull_request:
+    paths:
+      - 'Play_BTT_SKR_Mini_E3_30/Configuration.h'
+      - 'Play_BTT_SKR_Mini_E3_30/Configuration_adv.h'
+      - '.github/workflows/build-marlin.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build STM32G0B1RE_btt
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out printer configuration
+        uses: actions/checkout@v7
+        with:
+          path: printer-config
+          persist-credentials: false
+
+      - name: Check out Marlin bugfix-2.1.x
+        uses: actions/checkout@v7
+        with:
+          repository: MarlinFirmware/Marlin
+          ref: bugfix-2.1.x
+          path: Marlin
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Record Marlin revision
+        run: |
+          MARLIN_SHA="$(git -C Marlin rev-parse HEAD)"
+          echo "MARLIN_SHA=${MARLIN_SHA}" >> "$GITHUB_ENV"
+          echo "MARLIN_SHORT_SHA=${MARLIN_SHA:0:8}" >> "$GITHUB_ENV"
+          echo "Building Marlin commit ${MARLIN_SHA}"
+
+      - name: Install printer configuration
+        run: |
+          cp printer-config/Play_BTT_SKR_Mini_E3_30/Configuration.h Marlin/Marlin/Configuration.h
+          cp printer-config/Play_BTT_SKR_Mini_E3_30/Configuration_adv.h Marlin/Marlin/Configuration_adv.h
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.9'
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade pip platformio
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            Marlin/.pio/libdeps
+          key: ${{ runner.os }}-platformio-STM32G0B1RE_btt-${{ hashFiles('Marlin/platformio.ini', 'Marlin/ini/*.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-platformio-STM32G0B1RE_btt-
+            ${{ runner.os }}-platformio-
+
+      - name: Build Marlin
+        working-directory: Marlin
+        run: pio run -e STM32G0B1RE_btt
+
+      - name: Stage firmware artifact
+        run: |
+          BUILD_DIR="Marlin/.pio/build/STM32G0B1RE_btt"
+          test -s "${BUILD_DIR}/firmware.bin"
+
+          mkdir -p artifact
+          cp "${BUILD_DIR}/firmware.bin" artifact/firmware.bin
+          if [ -s "${BUILD_DIR}/firmware.elf" ]; then
+            cp "${BUILD_DIR}/firmware.elf" artifact/firmware.elf
+          fi
+          if [ -s "${BUILD_DIR}/firmware.map" ]; then
+            cp "${BUILD_DIR}/firmware.map" artifact/firmware.map
+          fi
+
+          cp printer-config/Play_BTT_SKR_Mini_E3_30/Configuration.h artifact/Configuration.h
+          cp printer-config/Play_BTT_SKR_Mini_E3_30/Configuration_adv.h artifact/Configuration_adv.h
+
+          MARLIN_COMMIT_DATE="$(git -C Marlin show -s --format=%cI HEAD)"
+          MARLIN_COMMIT_SUBJECT="$(git -C Marlin show -s --format=%s HEAD)"
+          {
+            echo "Marlin repository: https://github.com/MarlinFirmware/Marlin"
+            echo "Marlin branch: bugfix-2.1.x"
+            echo "Marlin commit: ${MARLIN_SHA}"
+            echo "Marlin commit date: ${MARLIN_COMMIT_DATE}"
+            echo "Marlin commit subject: ${MARLIN_COMMIT_SUBJECT}"
+            echo "Build environment: STM32G0B1RE_btt"
+            echo "Configuration commit: ${{ github.sha }}"
+            echo "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Firmware SHA-256:"
+            (cd artifact && sha256sum firmware.bin)
+          } > artifact/build-info.txt
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: printrbot-play-marlin-${{ env.MARLIN_SHORT_SHA }}
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 30
